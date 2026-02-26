@@ -141,3 +141,58 @@ def music_rec():
 	df = df[['Name','Album','Artist']]
 	df = df.head(15)
 	return df
+
+def process_uploaded_image(image_path):
+	"""
+	Process uploaded image and return emotion, confidence, and annotated image
+	"""
+	# Read the uploaded image
+	frame = cv2.imread(image_path)
+	if frame is None:
+		return None, None, None, None
+
+	# Resize for better display
+	frame = cv2.resize(frame, (600, 500))
+	gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+	# Detect faces
+	face_rects = face_cascade.detectMultiScale(gray, 1.3, 5)
+
+	if len(face_rects) == 0:
+		return None, None, None, "No face detected in the image"
+
+	# Process the first detected face
+	for (x, y, w, h) in face_rects:
+		cv2.rectangle(frame, (x, y-50), (x+w, y+h+10), (0, 255, 0), 2)
+		roi_gray_frame = gray[y:y + h, x:x + w]
+		cropped_img = np.expand_dims(np.expand_dims(cv2.resize(roi_gray_frame, (48, 48)), -1), 0)
+
+		# Get prediction
+		prediction = emotion_model.predict(cropped_img, verbose=0)
+		maxindex = int(np.argmax(prediction))
+		confidence = float(prediction[0][maxindex]) * 100
+
+		detected_emotion = emotion_dict[maxindex]
+
+		# Add text to image
+		cv2.putText(frame, f"{detected_emotion} ({confidence:.1f}%)",
+					(x+20, y-60), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2, cv2.LINE_AA)
+
+		# Get music recommendations
+		df = pd.read_csv(music_dist[maxindex])
+		df = df[['Name', 'Album', 'Artist']]
+		df = df.head(15)
+
+		# Convert frame to base64 for display
+		img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+		img_array = np.array(img)
+		ret, jpeg = cv2.imencode('.jpg', img_array)
+
+		# Get all emotion probabilities
+		all_emotions = {}
+		for idx, emotion_name in emotion_dict.items():
+			all_emotions[emotion_name] = float(prediction[0][idx]) * 100
+
+		return detected_emotion, confidence, jpeg.tobytes(), df, all_emotions
+
+	return None, None, None, None, None
